@@ -1,0 +1,21 @@
+﻿# Скомпилированный бинарник
+dlink-monitor.exe
+*.exe
+
+# Зависимости (не коммитим)
+go.sum
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Временные файлы
+debug.go
+*.tmp
