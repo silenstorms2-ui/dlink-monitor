@@ -1,0 +1,170 @@
+﻿# 🌐 D-Link DGS Network Monitor v1.0
+
+Мониторинг управляемых коммутаторов **D-Link DGS** через SNMP с визуальной картой сети, отслеживанием аномалий нагрузки и MAC-адресов.
+
+![Go](https://img.shields.io/badge/Go-1.21+-blue)
+![License](https://img.shields.io/badge/License-MIT-green)
+![Platform](https://img.shields.io/badge/Platform-Windows%2FLinux-lightgrey)
+
+## ✨ Возможности
+
+| Функция | Описание |
+|---------|----------|
+| 🔍 **Сканирование сети** | Поиск всех D-Link по IP, диапазону (`192.168.1.1-254`) или подсети (`192.168.1.0/24`) |
+| 🗺️ **Визуальная карта** | Интерактивный граф связей между коммутаторами (Canvas) |
+| 🌳 **Дерево топологии** | Автоматическое обнаружение соседей через LLDP |
+| 📊 **Статистика портов** | Скорость, утилизация, пакеты, ошибки в реальном времени |
+| 🔴 **Аномалии** | Автоматическое определение перегруженных портов (>70% или >100k pkt/s) |
+| 🔗 **Uplink-порты** | Определение портов, к которым подключены другие коммутаторы |
+| 🏷️ **MAC-адреса** | Полный список MAC за каждым портом (Q-Bridge MIB + Bridge MIB) |
+| ⚠️ **Ошибки портов** | CRC, discards, collisions с детальным списком |
+| 🌐 **Веб-интерфейс** | Управление сканированием и просмотр карты из браузера |
+| 💻 **CLI-режим** | Текстовый вывод для скриптов и терминалов |
+| 🇷🇺 **Русский язык** | Полностью локализованный интерфейс |
+
+## 📸 Скриншоты
+
+### Карта сети
+Интерактивная карта с линиями связи, подписями портов и IP-адресов соседей.
+
+### Дерево портов
+Раскрывающееся дерево с детальной статистикой каждого порта, MAC-адресами и ошибками.
+
+## 🚀 Быстрый старт
+
+### Вариант 1: Скачать готовый бинарник
+
+Перейдите в [Releases](../../releases) и скачайте `dlink-monitor-windows-amd64.zip`.
+
+## 📸 Скриншоты
+
+### Карта сети
+Интерактивная карта с линиями связи, подписями портов и IP-адресов соседей.
+
+### Дерево портов
+Раскрывающееся дерево с детальной статистикой каждого порта, MAC-адресами и ошибками.
+
+## 🚀 Быстрый старт
+
+### Вариант 1: Скачать готовый бинарник
+
+Перейдите в [Releases](../../releases) и скачайте `dlink-monitor-windows-amd64.zip`.
+cmd
+dlink-monitor.exe -ips "192.168.1.0/24" -community "public"
+
+Откройте браузер: **http://localhost:8080**
+
+### Вариант 2: Сборка из исходников
+
+**Требования:** Go 1.21+
+
+```bash
+git clone https://github.com/YOUR_USERNAME/dlink-monitor.git
+cd dlink-monitor
+go mod tidy
+go build -o dlink-monitor.exe .
+# Запуск без параметров — управление через веб-интерфейс
+dlink-monitor.exe
+
+# Сразу со сканированием подсети
+dlink-monitor.exe -ips "192.168.1.0/24" -community "public"
+
+# Диапазон IP
+dlink-monitor.exe -ips "192.168.1.1-192.168.1.254" -community "public"
+
+# Несколько целей
+dlink-monitor.exe -ips "192.168.1.0/24,10.0.0.1-10.0.0.50" -community "monitoring"
+
+# Другой порт
+dlink-monitor.exe -listen ":3000"
+# Один опрос и текстовый вывод
+dlink-monitor.exe -ips "192.168.1.0/24" -community "public" -cli
+
+# Только сканирование (без построения дерева)
+dlink-monitor.exe -ips "192.168.1.0/24" -community "public" -scan
+Параметры командной строки
+Параметр
+По умолчанию
+Описание
+-ips
+(обязательный)
+IP, диапазон или CIDR подсеть
+-community
+public
+SNMP community string
+-listen
+:8080
+Адрес и порт HTTP-сервера
+-cli
+false
+CLI-режим без веб-сервера
+-scan
+false
+Только сканирование
+-snmpver
+2
+Версия SNMP (1 или 2)
+-depth
+5
+Глубина автообнаружения LLDP
+-concurrency
+50
+Параллельных SNMP-запросов
+dlink-monitor/
+├── main.go                  # Точка входа, парсинг флагов
+├── snmp/
+│   └── client.go            # SNMP-клиент, сбор статистики, FDB, LLDP
+├── discovery/
+│   └── topology.go          # Построение дерева, автообнаружение
+├── scanner/
+│   └── scanner.go           # Сканирование подсетей/диапазонов
+├── web/
+│   ├── server.go            # HTTP-сервер, API-эндпоинты
+│   └── templates/
+│       └── index.html       # Веб-интерфейс (SPA, Canvas-карта)
+├── go.mod
+└── README.md
+Поддерживаемые модели D-Link
+Протестировано / должно работать:
+DGS-3630, DGS-3620, DGS-3420 (L3)
+DGS-3130, DGS-3120, DGS-3000 (L2+)
+DGS-1510, DGS-1210, DGS-1100 (Smart)
+DES-3200, DES-3526, DES-3550 (L2)
+Другие модели с поддержкой SNMPv2c и Q-Bridge MIB
+Важные замечания
+SNMP должен быть включён на коммутаторах
+Community string должен совпадать с указанным при запуске
+Первый опрос показывает скорости = 0 (нужен второй замер через 10 сек для расчёта дельты)
+LLDP должен быть включён для автоматического обнаружения соседей
+Программа работает по UDP 161 — убедитесь что файрвол не блокирует
+Management → SNMP → Global Settings → Enable
+Management → SNMP → Community → Add "public" (Read Only)
+Management → SNMP → Host Table → Add your management IP
+
+---
+
+## Шаг 3: Создайте файл `LICENSE`
+
+```powershell
+@'
+MIT License
+
+Copyright (c) 2026 D-Link DGS Monitor Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

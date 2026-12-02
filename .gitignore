@@ -12,3 +12,4 @@ devices.json.tmp
 *.log
 .vscode/
 .idea/
+release/*.zip
