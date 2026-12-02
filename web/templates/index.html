@@ -1,494 +1,400 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Монитор D-Link DGS</title>
-    <style>
-        :root { --bg:#1a1a2e; --surface:#16213e; --surface2:#0f3460; --accent:#e94560; --green:#00d2d3; --yellow:#feca57; --red:#ff6b6b; --text:#eee; --dim:#8899aa; --border:#2a3a5e; }
-        * { margin:0; padding:0; box-sizing:border-box; }
-        body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
-        
-        .header { background:var(--surface); border-bottom:2px solid var(--accent); padding:0.8rem 1.5rem; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:100; flex-wrap:wrap; gap:0.5rem; }
-        .header h1 { font-size:1.2rem; }
-        .controls { display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap; }
-        .controls input, .controls select { background:var(--bg); color:var(--text); border:1px solid var(--border); padding:0.4rem 0.6rem; border-radius:4px; font-size:0.85rem; }
-        .controls input[type=text] { width:280px; }
-        .btn { background:var(--accent); color:white; border:none; padding:0.5rem 1rem; border-radius:4px; cursor:pointer; font-size:0.85rem; display:flex; align-items:center; gap:0.3rem; }
-        .btn:hover { opacity:0.85; }
-        .btn:disabled { opacity:0.4; cursor:wait; }
-        .btn.green { background:var(--green); color:#000; }
-        .spinner { width:14px; height:14px; border:2px solid rgba(255,255,255,0.3); border-top-color:white; border-radius:50%; animation:spin 0.8s linear infinite; display:none; }
-        .loading .spinner { display:inline-block; }
-        @keyframes spin { to { transform:rotate(360deg); } }
-
-        .tabs { display:flex; gap:0; background:var(--surface); border-bottom:1px solid var(--border); }
-        .tab { padding:0.6rem 1.5rem; cursor:pointer; color:var(--dim); font-size:0.9rem; border-bottom:2px solid transparent; }
-        .tab.active { color:var(--text); border-bottom-color:var(--accent); background:var(--surface2); }
-        .tab:hover { color:var(--text); }
-
-        .tab-content { display:none; padding:1rem; }
-        .tab-content.active { display:block; }
-
-        /* Карта */
-        .map-container { position:relative; width:100%; height:calc(100vh - 160px); background:#0d1117; border-radius:8px; overflow:hidden; border:1px solid var(--border); }
-        .map-container canvas { width:100%; height:100%; }
-        .map-legend { position:absolute; bottom:10px; left:10px; background:rgba(22,33,62,0.9); padding:0.5rem; border-radius:4px; font-size:0.75rem; color:var(--dim); }
-
-        /* Дерево */
-        .tree-layout { display:grid; grid-template-columns:1fr 320px; gap:1rem; }
-        .switch-node { background:var(--surface); border-radius:8px; margin:0.5rem 0; border:1px solid var(--border); overflow:hidden; }
-        .switch-header { padding:0.6rem 1rem; background:var(--surface2); cursor:pointer; display:flex; align-items:center; gap:0.5rem; font-size:0.9rem; }
-        .switch-header:hover { background:#1a4a7a; }
-        .toggle { transition:transform 0.2s; font-size:0.7rem; width:16px; }
-        .toggle.open { transform:rotate(90deg); }
-        .model-badge { background:var(--accent); padding:0.1rem 0.4rem; border-radius:3px; font-size:0.7rem; }
-        .ip-text { color:var(--dim); font-family:monospace; font-size:0.8rem; }
-        .badges { margin-left:auto; display:flex; gap:0.3rem; }
-        .badge { padding:0.1rem 0.4rem; border-radius:3px; font-size:0.7rem; font-weight:600; }
-        .badge.anomaly { background:var(--red); }
-        .badge.uplink { background:var(--green); color:#000; }
-        .switch-body { padding:0.5rem; display:none; }
-        .switch-body.open { display:block; }
-        .ports-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:0.3rem; }
-        .port-card { background:rgba(255,255,255,0.03); border-radius:4px; padding:0.4rem; border:1px solid transparent; font-size:0.75rem; }
-        .port-card.critical { border-color:var(--red); background:rgba(255,107,107,0.1); }
-        .port-card.warning { border-color:var(--yellow); }
-        .port-card.uplink-port { border-color:var(--green); background:rgba(0,210,211,0.08); }
-        .port-card.down { opacity:0.3; }
-        .port-header { display:flex; align-items:center; gap:0.3rem; margin-bottom:0.2rem; }
-        .port-num { font-weight:700; }
-        .port-speed { color:var(--dim); font-size:0.65rem; margin-left:auto; }
-        .port-stats { display:grid; grid-template-columns:1fr 1fr; gap:0.15rem; font-size:0.7rem; color:var(--dim); }
-        .port-stats .val { color:var(--text); text-align:right; }
-        .util-bar { height:2px; background:rgba(255,255,255,0.1); border-radius:1px; margin-top:0.2rem; }
-        .util-fill { height:100%; border-radius:1px; }
-        .util-fill.low { background:var(--green); }
-        .util-fill.normal { background:#48dbfb; }
-        .util-fill.warning { background:var(--yellow); }
-        .util-fill.critical { background:var(--red); }
-        .port-neighbor { margin-top:0.2rem; padding-top:0.2rem; border-top:1px solid var(--border); font-size:0.65rem; color:var(--green); }
-        .children-container { margin-left:1.5rem; padding-left:1rem; border-left:2px solid var(--border); }
-        .alert-panel { display:flex; flex-direction:column; gap:0.5rem; }
-        .alert-card { background:var(--surface); border-radius:6px; padding:0.8rem; border-left:3px solid var(--accent); font-size:0.8rem; }
-        .alert-card.uplinks { border-left-color:var(--green); }
-        .alert-card h3 { font-size:0.85rem; margin-bottom:0.5rem; }
-        .alert-item { padding:0.3rem; margin:0.2rem 0; background:rgba(255,255,255,0.03); border-radius:3px; font-size:0.75rem; line-height:1.3; }
-        .empty-state { text-align:center; padding:3rem; color:var(--dim); }
-        @media(max-width:1000px) { .tree-layout { grid-template-columns:1fr; } .controls input[type=text] { width:180px; } }
-    </style>
+<meta charset="utf-8">
+<title>Монитор D-Link DGS</title>
+<style>
+:root{--bg:#12151c;--panel:#1a1f29;--line:#2a3140;--txt:#d7dde8;--dim:#8a93a5;--acc:#3b82f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 "Segoe UI",Arial,sans-serif}
+header{padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{margin:0 0 8px;font-size:18px}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+input,select,button{background:#232a37;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:13px}
+button{cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on{background:#14532d;border-color:#22c55e}
+#targets{min-width:280px}
+#updated{color:var(--dim);margin-left:auto}
+.tabs{display:flex;gap:4px;padding:8px 16px 0}
+.tab-btn{border-radius:6px 6px 0 0;border-bottom:none}
+.tab-btn.active{background:var(--acc);color:#fff}
+main{display:grid;grid-template-columns:1fr 330px;gap:12px;padding:12px 16px}
+.tab{display:none}
+.tab.active{display:block}
+#graph{width:100%;height:74vh;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.legend{color:var(--dim);font-size:12px;margin:4px 0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:12px;max-height:32vh;overflow:auto}
+.panel h3{margin:0 0 8px;font-size:14px}
+.row{padding:4px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.sw-node{border-left:2px solid var(--line);margin:4px 0 4px 6px;padding-left:8px}
+.sw-header{display:flex;flex-wrap:wrap;gap:7px;align-items:center;cursor:pointer;padding:5px 6px;background:var(--panel);border-radius:6px}
+.sw-header:hover{background:#212836}
+.tw{transition:transform .15s;color:var(--dim)}
+.sw-node:not(.collapsed)>.sw-header .tw{transform:rotate(90deg)}
+.sw-node.collapsed>.sw-body{display:none}
+.model,.mac{color:var(--dim);font-size:12px}
+.ip{color:#7cb3ff;font-family:Consolas,monospace}
+.badge{font-size:11.5px;padding:2px 7px;border-radius:10px;border:1px solid var(--line)}
+.badge.low{color:#9aa4b5}.badge.normal{color:#4ade80;border-color:#14532d}
+.badge.warning{color:#facc15;border-color:#713f12}.badge.critical{color:#f87171;border-color:#7f1d1d}
+.badge.na{color:#5b6472;border-style:dashed}
+.label-input{width:130px;padding:3px 6px;font-size:12px;border-style:dashed}
+.cnt{font-size:12px}.cnt.anom{color:#f87171}.cnt.up{color:#7cb3ff}.cnt.err{color:#fbbf24}
+.sw-error{color:#fbbf24;font-size:12px;padding:2px 8px}
+.ports{margin:4px 0 6px 14px}
+.port{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:3px 6px;border-bottom:1px solid #202634;font-size:12.5px}
+.port.critical{background:#2a1518}.port.warning{background:#2a2415}
+.down{color:#5b6472}
+.nbr{color:#7cb3ff}
+.det summary{cursor:pointer;color:var(--dim)}
+.mac-line{font-family:Consolas,monospace;font-size:11.5px;color:#9aa4b5;padding-left:14px}
+.learned{color:#fbbf24;font-size:12px;padding:2px 0 2px 14px}
+.jump{color:#7cb3ff}
+.children{margin-left:16px}
+.edge{stroke:#4a5568;stroke-width:1.6}
+.edge.mac{stroke:#d97706;stroke-dasharray:6 4}
+.edge.anom{stroke:#ef4444;stroke-width:2.4}
+.elabel{fill:#93a0b4;font-size:10px;text-anchor:middle}
+.node{cursor:grab}
+.node circle{stroke:#0c0f14;stroke-width:2}
+.nblue{fill:#3b82f6}.nred{fill:#ef4444}
+.nlabel{fill:#e5eaf2;font-size:12px;font-weight:600}
+.nip{fill:#7cb3ff;font-size:10.5px}
+.nres{fill:#9aa4b5;font-size:10px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#232a37;border:1px solid var(--acc);padding:8px 16px;border-radius:8px;opacity:0;transition:opacity .3s;pointer-events:none}
+#toast.show{opacity:1}
+.flash{outline:2px solid var(--acc)}
+.empty{color:var(--dim);padding:30px;text-align:center}
+/* ===== Таблица портов ===== */
+.ports{overflow-x:auto}
+.ptable{width:100%;border-collapse:collapse;font-size:12.5px;margin:4px 0 8px}
+.ptable th{background:#212836;color:var(--dim);font-weight:600;text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ptable td{padding:3px 8px;border-bottom:1px solid #202634;vertical-align:top;white-space:nowrap}
+.ptable .num{text-align:right}
+.prow:hover{background:#212836}
+.prow.warning{background:#2a2415}
+.prow.critical{background:#2a1518}
+.prow.pdown{color:#5b6472}
+.prow .up{color:#4ade80}
+.ubar{display:inline-block;width:60px;height:6px;background:#232a37;border-radius:3px;overflow:hidden;vertical-align:middle;margin-right:6px}
+.ufill{display:block;height:100%}
+.ufill.low{background:#4a5568}.ufill.normal{background:#22c55e}
+.ufill.warning{background:#eab308}.ufill.critical{background:#ef4444}
+.errsum{color:#f87171}
+.ports-cnt{color:var(--dim)}
+.ptable .learned{padding:0}
+.ptable .mac-line{padding-left:0}
+</style>
 </head>
-<body>
-    <div class="header">
-        <h1>🌐 Монитор D-Link DGS</h1>
-        <div class="controls">
-            <input type="text" id="targetsInput" placeholder="IP, подсеть или диапазон (192.168.20.1-50)" value="{{.SeedIPs}}">
-            <input type="text" id="communityInput" placeholder="Community" value="{{.Community}}" style="width:100px">
-            <select id="snmpverInput" style="width:60px">
-                <option value="2">v2c</option>
-                <option value="1">v1</option>
-            </select>
-            <button class="btn green" id="btnScan" onclick="doScan()">🔍 Сканировать</button>
-            <button class="btn" id="btnRefresh" onclick="doRefresh()">🔄 Обновить</button>
-            <span id="statusText" style="font-size:0.8rem;color:var(--dim)">
-                {{if .Snapshot.UpdatedAt.IsZero}}Ожидание сканирования...{{else}}Обновлено: {{.Snapshot.UpdatedAt.Format "15:04:05"}}{{end}}
-            </span>
-        </div>
+<body data-auto="{{if .AutoRunning}}1{{else}}0{{end}}" data-interval="{{.AutoInterval}}">
+<header>
+  <h1>🌐 Монитор D-Link DGS</h1>
+  <div class="controls">
+    <select id="snmpver"><option value="2">v2c</option><option value="1">v1</option></select>
+    <input id="community" placeholder="community" value="{{.Community}}" size="10">
+    <input id="targets" placeholder="IP / подсеть / диапазон" value="{{.SeedIPs}}">
+    <button id="btn-scan">🔍 Сканировать</button>
+    <button id="btn-refresh">🔄 Обновить</button>
+    <button id="btn-save" title="Сохранить устройства в devices.json">💾 Сохранить</button>
+    <button id="btn-load" title="Загрузить устройства из devices.json">📂 Загрузить</button>
+    <select id="auto-interval"><option value="10">10 сек</option><option value="30">30 сек</option><option value="60">60 сек</option></select>
+    <button id="btn-auto">▶ Авто</button>
+    <span id="updated">{{if .Snapshot.UpdatedAt.IsZero}}Ожидание сканирования...{{else}}Обновлено: {{.Snapshot.UpdatedAt.Format "15:04:05"}} · устройств: {{.Snapshot.DeviceCount}}{{end}}</span>
+  </div>
+</header>
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="tab-map">🗺️ Карта сети</button>
+  <button class="tab-btn" data-tab="tab-tree">🌳 Дерево портов</button>
+</div>
+
+<main>
+<div>
+  <section id="tab-map" class="tab active">
+    <div class="legend">🔵 норма · 🔴 аномалия · ── LLDP-связь · ┄┄ MAC виден за портом (FDB) · подписи у концов = номера портов · ноды/фон, зум: колесо, 2×клик: к дереву</div>
+    <svg id="graph" viewBox="0 0 1200 800"></svg>
+  </section>
+  <section id="tab-tree" class="tab">
+    <div class="legend">🟢 Норма | 🟡 Нагрузка | 🔴 Аномалия | 🔗 uplink | «метка» сохраняется в файл автоматически</div>
+    <div id="tree-pane">
+      {{if .Snapshot.Roots}}{{range .Snapshot.Roots}}{{template "switchNode" .}}{{end}}
+      {{else}}<div class="empty">📡 Нет данных<br>Укажите IP/подсеть/диапазон и нажмите «Сканировать» либо «📂 Загрузить»</div>{{end}}
     </div>
+  </section>
+</div>
+<aside>
+  <div class="panel"><h3>🔴 Аномалии</h3><div id="anom-list">
+    {{if .Snapshot.Anomalies}}{{range .Snapshot.Anomalies}}
+      <div class="row"><b>{{.SwitchName}}</b> ({{.SwitchIP}})<br>Порт {{.PortIndex}}: {{printf "%.1f" .Utilization}}% | {{printf "%.0f" .PacketRate}} пкт/с</div>
+    {{end}}{{else}}<div class="row">✓ Нет аномалий</div>{{end}}
+  </div></div>
+  <div class="panel"><h3>🔗 Uplink-порты</h3><div id="uplink-list">
+    {{if .Snapshot.Uplinks}}{{range .Snapshot.Uplinks}}
+      <div class="row"><b>{{.SwitchName}}</b> Порт {{.PortIndex}} → {{.NeighborName}}{{if .NeighborIP}} <span class="ip">{{.NeighborIP}}</span>{{end}}</div>
+    {{end}}{{else}}<div class="row">Нет данных</div>{{end}}
+  </div></div>
+  <div class="panel"><h3>🧭 MAC-связи (FDB)</h3><div id="maclink-list">
+    {{if .Snapshot.MACLinks}}{{range .Snapshot.MACLinks}}
+      <div class="row"><b>{{if .SwitchName}}{{.SwitchName}}{{else}}{{.SwitchIP}}{{end}}</b> <span class="ip">{{.SwitchIP}}</span> порт <b>{{.PortIndex}}</b> → <b>{{if .NeighborName}}{{.NeighborName}}{{else}}{{.NeighborIP}}{{end}}</b> <span class="ip">{{.NeighborIP}}</span><br><span class="mac">{{.NeighborMAC}} · MAC на порту: {{.MACCount}}</span></div>
+    {{end}}{{else}}<div class="row">Нет данных</div>{{end}}
+  </div></div>
+</aside>
+</main>
+<div id="toast"></div>
 
-    <div class="tabs">
-        <div class="tab active" onclick="switchTab('map')">🗺️ Карта сети</div>
-        <div class="tab" onclick="switchTab('tree')">🌳 Дерево портов</div>
+{{define "switchNode"}}
+<div class="sw-node" data-ip="{{.IP}}">
+  <div class="sw-header">
+    <span class="tw">▶</span>
+    <b>{{if .SysName}}{{.SysName}}{{else}}Без имени{{end}}</b>
+    <span class="model">{{.Model}}</span>
+    <span class="ip">{{.IP}}</span>
+    {{if .MAC}}<span class="mac">{{.MAC}}</span>{{end}}
+    <span class="badge {{if .HasCPU}}{{utilClass .CPUUsage}}{{else}}na{{end}}">CPU: {{if .HasCPU}}{{printf "%.0f" .CPUUsage}}%{{else}}—{{end}}</span>
+    <span class="badge {{if .HasRAM}}{{utilClass .RAMUsage}}{{else}}na{{end}}">RAM: {{if .HasRAM}}{{printf "%.0f" .RAMUsage}}%{{else}}—{{end}}</span>
+    <input class="label-input" data-ip="{{.IP}}" maxlength="15" placeholder="метка (15)" value="{{.Label}}" title="Пометка до 15 символов, сохраняется в файл">
+    {{if gt .AnomalyCount 0}}<span class="cnt anom">⚠{{.AnomalyCount}}</span>{{end}}
+    {{if gt .UplinkCount 0}}<span class="cnt up">🔗{{.UplinkCount}}</span>{{end}}
+    <span class="cnt ports-cnt">портов: {{len .Ports}}</span>
+    {{if .Error}}<span class="cnt err">ОШБ</span>{{end}}
+  </div>
+  {{if .Error}}<div class="sw-error">Ошибка: {{.Error}}</div>{{end}}
+  <div class="sw-body">
+    <div class="ports">
+      <table class="ptable">
+        <thead><tr>
+          <th>Порт</th><th>Скорость</th><th>Статус</th>
+          <th class="num">↓ Вх</th><th class="num">↑ Исх</th>
+          <th>Нагрузка</th><th class="num">Ошибки</th><th class="num">MAC</th>
+          <th>Сосед / за портом</th>
+        </tr></thead>
+        <tbody>
+        {{range .Ports}}
+          <tr class="prow {{utilClass .Utilization}}{{if ne .OperStatus 1}} pdown{{end}}">
+            <td>{{portIcon .HasRouter .IsAnomalous .Utilization}} <b>{{.Index}}</b></td>
+            <td>{{formatSpeed .Speed}}</td>
+            {{if eq .OperStatus 1}}
+              <td class="up">вкл</td>
+              <td class="num">{{formatBytes .InRate}}</td>
+              <td class="num">{{formatBytes .OutRate}}</td>
+              <td><span class="ubar"><span class="ufill {{utilClass .Utilization}}" style="width:{{printf "%.0f" .Utilization}}%"></span></span>{{printf "%.1f" .Utilization}}%</td>
+              <td class="num">{{if .HasErrors}}<details class="det"><summary class="errsum">{{.InErrors}}/{{.OutErrors}}</summary>{{range .ErrorDetails}}<div class="mac-line">⚠ {{.}}</div>{{end}}</details>{{else}}—{{end}}</td>
+              <td class="num">{{if gt .MACCount 0}}<details class="det"><summary>{{.MACCount}}</summary>{{range .MACList}}<div class="mac-line">{{.}}</div>{{end}}</details>{{else}}0{{end}}</td>
+              <td>
+                {{if .HasRouter}}<div class="nbr">🔗 {{.NeighborName}}{{if .NeighborIP}} <span class="ip">{{.NeighborIP}}</span>{{end}}{{if .NeighborPort}} : {{.NeighborPort}}{{end}}</div>{{end}}
+                {{if .LearnedDevices}}<div class="learned">🔀 {{range .LearnedDevices}}<a href="#" class="jump" data-ip="{{.}}">{{.}}</a> {{end}}</div>{{end}}
+                {{if and (not .HasRouter) (not .LearnedDevices)}}—{{end}}
+              </td>
+            {{else}}
+              <td class="down">откл</td>
+              <td class="num">—</td><td class="num">—</td><td>—</td>
+              <td class="num">—</td><td class="num">—</td><td>—</td>
+            {{end}}
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
     </div>
+    {{if .Children}}<div class="children">{{range .Children}}{{template "switchNode" .}}{{end}}</div>{{end}}
+  </div>
+</div>
+{{end}}
 
-    <!-- Вкладка: Карта -->
-    <div class="tab-content active" id="tab-map">
-        <div class="map-container">
-            <canvas id="graphCanvas"></canvas>
-            <div class="map-legend">
-                🟢 Норма | 🟡 Нагрузка | 🔴 Аномалия | Линии = uplink-порты (подписан IP соседа)
-            </div>
-        </div>
-    </div>
+<script>
+'use strict';
+function $(id){return document.getElementById(id);}
+function post(url,body){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){return r.json();});}
+var toastT=null;
+function toast(msg){var t=$('toast');t.textContent=msg;t.classList.add('show');if(toastT)clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('show');},2500);}
 
-    <!-- Вкладка: Дерево -->
-    <div class="tab-content" id="tab-tree">
-        <div class="tree-layout">
-            <div id="treePanel">
-                {{if .Snapshot.Roots}}
-                    {{range .Snapshot.Roots}}{{template "switchNode" .}}{{end}}
-                {{else}}
-                    <div class="empty-state"><h2>📡 Нет данных</h2><p>Укажите IP/подсеть/диапазон и нажмите «Сканировать»</p></div>
-                {{end}}
-            </div>
-            <div class="alert-panel">
-                <div class="alert-card">
-                    <h3>🔴 Аномалии</h3>
-                    {{if .Snapshot.Anomalies}}
-                        {{range .Snapshot.Anomalies}}
-                        <div class="alert-item">
-                            <b>{{.SwitchName}}</b> ({{.SwitchIP}})<br>
-                            Порт {{.PortIndex}}: <span style="color:var(--red)">{{printf "%.1f" .Utilization}}%</span> | {{printf "%.0f" .PacketRate}} пкт/с
-                        </div>
-                        {{end}}
-                    {{else}}<div class="alert-item" style="color:var(--green)">✓ Нет аномалий</div>{{end}}
-                </div>
-                <div class="alert-card uplinks">
-                    <h3>🔗 Uplink-порты</h3>
-                    {{if .Snapshot.Uplinks}}
-                        {{range .Snapshot.Uplinks}}
-                        <div class="alert-item">
-                            <b>{{.SwitchName}}</b> Порт {{.PortIndex}} → <b>{{.NeighborName}}</b>
-                            {{if .NeighborIP}}<span style="color:var(--green)">{{.NeighborIP}}</span>{{end}}
-                        </div>
-                        {{end}}
-                    {{else}}<div class="alert-item">Нет данных</div>{{end}}
-                </div>
-            </div>
-        </div>
-    </div>
+/* ===== Вкладки ===== */
+document.querySelectorAll('.tab-btn').forEach(function(b){
+  b.addEventListener('click',function(){
+    document.querySelectorAll('.tab-btn').forEach(function(x){x.classList.remove('active');});
+    document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('active');});
+    b.classList.add('active');$(b.dataset.tab).classList.add('active');
+  });
+});
+function showTree(){$('[data-tab]');document.querySelector('.tab-btn[data-tab="tab-tree"]').click();}
 
-    {{define "switchNode"}}
-    <div class="switch-node">
-        <div class="switch-header" onclick="toggleSwitch(this)">
-            <span class="toggle">▶</span>
-            <span><b>{{if .SysName}}{{.SysName}}{{else}}Без имени{{end}}</b></span>
-            <span class="model-badge">{{.Model}}</span>
-            <span class="ip-text">{{.IP}}</span>
-            <div class="badges">
-                {{if gt .AnomalyCount 0}}<span class="badge anomaly">⚠{{.AnomalyCount}}</span>{{end}}
-                {{if gt .UplinkCount 0}}<span class="badge uplink">🔗{{.UplinkCount}}</span>{{end}}
-                {{if .Error}}<span class="badge" style="background:#666">ОШБ</span>{{end}}
-            </div>
-        </div>
-        <div class="switch-body">
-            {{if .Error}}<div style="padding:0.5rem;color:var(--red);font-size:0.8rem;">Ошибка: {{.Error}}</div>{{end}}
-            <div class="ports-grid">
-                {{range .Ports}}
-                <div class="port-card {{utilClass .Utilization}} {{if .HasRouter}}uplink-port{{end}} {{if ne .OperStatus 1}}down{{end}}">
-                    <div class="port-header">
-                        <span>{{portIcon .HasRouter .IsAnomalous .Utilization}}</span>
-                        <span class="port-num">{{.Index}}</span>
-                        <span class="port-speed">{{formatSpeed .Speed}}</span>
-                    </div>
-                    {{if eq .OperStatus 1}}
-                    <div class="port-stats">
-                        <span>↓ Вх:</span><span class="val">{{formatBytes .InRate}}</span>
-                        <span>↑ Исх:</span><span class="val">{{formatBytes .OutRate}}</span>
-                        <span>Нагр:</span><span class="val">{{printf "%.1f" .Utilization}}%</span>
-                        {{if .HasErrors}}
-                            <span>Ошиб:</span>
-                            <span class="val" style="cursor:pointer;color:var(--red)" onclick="toggleErrors(this)">
-                        {{.InErrors}}/{{.OutErrors}} ▼
-                        </span>
-                        {{end}}
-                    </div>
-                    <div class="util-bar"><div class="util-fill {{utilClass .Utilization}}" style="width:{{printf "%.0f" .Utilization}}%"></div></div>
-                    <div class="port-mac-row" style="margin-top:3px;padding-top:3px;border-top:1px solid rgba(255,255,255,0.05);display:flex;align-items:center;justify-content:space-between;font-size:0.68rem;">
-                        <span style="color:var(--dim)">MAC:</span>
-                        <span style="cursor:pointer;color:var(--green);font-weight:600;" onclick="toggleMAC(this)">
-                            {{.MACCount}} {{if gt .MACCount 0}}▼{{end}}
-                        </span>
-                    </div>
-                    {{if gt .MACCount 0}}
-                    <div class="mac-list" style="display:none;margin-top:2px;max-height:150px;overflow-y:auto;font-size:0.62rem;font-family:monospace;color:var(--dim);background:rgba(0,0,0,0.2);border-radius:3px;padding:3px;">
-                        {{range .MACList}}
-                        <div style="padding:1px 2px;border-bottom:1px solid rgba(255,255,255,0.03);">{{.}}</div>
-                        {{end}}
-                    </div>
-                    {{end}}
-                    {{if .ErrorDetails}}
-                    <div class="error-list" style="display:none;margin-top:2px;background:rgba(255,107,107,0.1);border-radius:3px;padding:3px;font-size:0.62rem;color:var(--red);font-family:monospace;">
-                        {{range .ErrorDetails}}
-                        <div style="padding:1px 2px;">⚠ {{.}}</div>
-                        {{end}}
-                    </div>
-                    {{end}}
-                    {{if and .HasRouter .NeighborIP}}
-                    <div class="port-neighbor">🔗 {{.NeighborName}} <b>({{.NeighborIP}})</b></div>
-                    {{end}}
-                    {{else}}<div style="color:var(--dim);font-size:0.7rem;text-align:center">ОТКЛ</div>{{end}}
-                </div>
-                {{end}}
-            </div>
-            {{if .Children}}<div class="children-container">{{range .Children}}{{template "switchNode" .}}{{end}}</div>{{end}}
-        </div>
-    </div>
-    {{end}}
+/* ===== Сворачивание дерева + переходы ===== */
+var collapsed=new Set();
+document.addEventListener('click',function(e){
+  var j=e.target.closest('.jump');
+  if(j){e.preventDefault();jumpTo(j.dataset.ip);return;}
+  var h=e.target.closest('.sw-header');
+  if(h&&!e.target.closest('input,a,summary,details')){
+    var node=h.parentElement;node.classList.toggle('collapsed');
+    var ip=node.dataset.ip;
+    if(collapsed.has(ip))collapsed.delete(ip);else collapsed.add(ip);
+  }
+});
+function applyCollapsed(){document.querySelectorAll('.sw-node').forEach(function(n){if(collapsed.has(n.dataset.ip))n.classList.add('collapsed');});}
+function jumpTo(ip){
+  showTree();
+  var el=document.querySelector('.sw-node[data-ip="'+ip+'"]');
+  if(!el)return;
+  var p=el.parentElement;
+  while(p){if(p.classList&&p.classList.contains('sw-node')){p.classList.remove('collapsed');collapsed.delete(p.dataset.ip);}p=p.parentElement;}
+  el.scrollIntoView({behavior:'smooth',block:'center'});
+  el.classList.add('flash');setTimeout(function(){el.classList.remove('flash');},1500);
+}
 
-    <script>
-        // === Вкладки ===
-        function switchTab(name) {
-            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
-            event.target.classList.add('active');
-            document.getElementById('tab-' + name).classList.add('active');
-            if (name === 'map') drawGraph();
-        }
-        function toggleErrors(el) {
-            const card = el.closest('.port-card');
-            const errList = card.querySelector('.error-list');
-            if (errList) {
-                if (errList.style.display === 'none' || errList.style.display === '') {
-                    errList.style.display = 'block';
-                    el.textContent = el.textContent.replace('▼', '▲');
-                } else {
-                    errList.style.display = 'none';
-                    el.textContent = el.textContent.replace('▲', '▼');
-                }
-            }
-        }
-        function toggleMAC(el) {
-            const card = el.closest('.port-card');
-            const macList = card.querySelector('.mac-list');
-            if (macList) {
-                if (macList.style.display === 'none') {
-                    macList.style.display = 'block';
-                    el.textContent = el.textContent.replace('▼', '▲');
-                } else {
-                    macList.style.display = 'none';
-                    el.textContent = el.textContent.replace('▲', '▼');
-                }
-            }
-        }
+/* ===== Метки (15 символов, автосохранение) ===== */
+document.addEventListener('change',function(e){
+  if(!e.target.classList.contains('label-input'))return;
+  var inp=e.target;
+  post('/api/label',{ip:inp.dataset.ip,label:inp.value}).then(function(r){
+    if(r.label!==undefined)inp.value=r.label;
+    toast('🏷 Метка сохранена в файл');
+  }).catch(function(){toast('Ошибка сохранения метки');});
+});
 
-        function toggleSwitch(header) {
-            header.nextElementSibling.classList.toggle('open');
-            header.querySelector('.toggle').classList.toggle('open');
-        }
+/* ===== Обновление фрагментов без перезагрузки страницы ===== */
+var lastUpdated='';
+function swapFragments(){
+  if(document.activeElement&&document.activeElement.classList.contains('label-input'))return;
+  fetch('/').then(function(r){return r.text();}).then(function(html){
+    var doc=new DOMParser().parseFromString(html,'text/html');
+    ['tree-pane','anom-list','uplink-list','maclink-list','updated'].forEach(function(id){
+      var src=doc.getElementById(id),dst=$(id);
+      if(src&&dst)dst.innerHTML=src.innerHTML;
+    });
+    applyCollapsed();
+  }).catch(function(){});
+}
+function waitUpdate(){
+  var tries=0,base=lastUpdated;
+  var t=setInterval(function(){
+    fetch('/api/topology').then(function(r){return r.json();}).then(function(s){
+      if(s.updated_at&&s.updated_at!==base){clearInterval(t);lastUpdated=s.updated_at;swapFragments();drawGraph();}
+      else if(++tries>45){clearInterval(t);toast('Опрос ещё идёт...');}
+    }).catch(function(){});
+  },2000);
+}
 
-        // === Сканирование ===
-        async function doScan() {
-            const targets = document.getElementById('targetsInput').value;
-            const community = document.getElementById('communityInput').value;
-            const snmpver = parseInt(document.getElementById('snmpverInput').value);
-            if (!targets) { alert('Укажите IP, подсеть или диапазон'); return; }
+/* ===== Кнопки ===== */
+$('btn-scan').addEventListener('click',function(){
+  post('/api/scan',{targets:$('targets').value,community:$('community').value,snmpver:parseInt($('snmpver').value,10)})
+  .then(function(r){toast(r.status==='busy'?'⏳ Занято: идёт опрос/сканирование':'🔍 Сканирование запущено');if(r.status!=='busy')waitUpdate();});
+});
+$('btn-refresh').addEventListener('click',function(){
+  post('/api/refresh').then(function(r){toast(r.status==='busy'?'⏳ Уже идёт опрос':'🔄 Опрос запущен');if(r.status!=='busy')waitUpdate();});
+});
+$('btn-save').addEventListener('click',function(){
+  post('/api/save').then(function(r){toast(r.status==='ok'?('💾 Сохранено: '+r.count+' → '+r.file):('Ошибка: '+r.error));});
+});
+$('btn-load').addEventListener('click',function(){
+  post('/api/load').then(function(r){toast(r.status==='ok'?('📂 Загружено: '+r.count+' устройств, опрос запущен'):('Ошибка: '+r.error));if(r.status==='ok')waitUpdate();});
+});
 
-            const btn = document.getElementById('btnScan');
-            btn.disabled = true; btn.classList.add('loading');
-            document.getElementById('statusText').textContent = '⏳ Сканирование сети...';
+/* ===== Автообновление 10/30/60 ===== */
+var autoTimer=null;
+function autoOn(){return document.body.dataset.auto==='1';}
+function renderAutoBtn(){var b=$('btn-auto');b.textContent=autoOn()?'⏹ Стоп':'▶ Авто';b.classList.toggle('on',autoOn());}
+function setAutoTimer(){
+  if(autoTimer){clearInterval(autoTimer);autoTimer=null;}
+  if(autoOn()){var iv=parseInt(document.body.dataset.interval,10)||30;
+    autoTimer=setInterval(function(){swapFragments();drawGraph();},iv*1000);}
+}
+$('btn-auto').addEventListener('click',function(){
+  if(autoOn()){post('/api/auto',{action:'stop'}).then(function(){document.body.dataset.auto='0';renderAutoBtn();setAutoTimer();toast('⏹ Автообновление остановлено');});}
+  else{var iv=parseInt($('auto-interval').value,10);
+    post('/api/auto',{action:'start',interval:iv}).then(function(r){document.body.dataset.auto='1';document.body.dataset.interval=String(r.interval);renderAutoBtn();setAutoTimer();toast('▶ Автообновление каждые '+r.interval+' с');});}
+});
+$('auto-interval').addEventListener('change',function(){
+  if(!autoOn())return;
+  var iv=parseInt($('auto-interval').value,10);
+  post('/api/auto',{action:'start',interval:iv}).then(function(r){document.body.dataset.interval=String(r.interval);setAutoTimer();toast('Интервал: '+r.interval+' с');});
+});
 
-            await fetch('/api/scan', {
-                method: 'POST',
-                headers: {'Content-Type':'application/json'},
-                body: JSON.stringify({targets, community, snmpver})
-            });
+/* ===== Карта сети (SVG, force-layout) ===== */
+var G={nodes:[],edges:[]},VB={x:0,y:0,w:1200,h:800};
+var svg=$('graph');
+function el(t,at){var e=document.createElementNS('http://www.w3.org/2000/svg',t);for(var k in at)e.setAttribute(k,at[k]);return e;}
+function applyVB(){svg.setAttribute('viewBox',VB.x+' '+VB.y+' '+VB.w+' '+VB.h);}
+function drawGraph(){fetch('/api/graph').then(function(r){return r.json();}).then(function(g){layout(g);renderGraph();}).catch(function(){});}
+function layout(g){
+  var W=1200,H=800,cx=W/2,cy=H/2,prev={};
+  G.nodes.forEach(function(n){prev[n.id]=n;});
+  g.nodes.forEach(function(n,i){
+    var p=prev[n.id],a=2*Math.PI*i/Math.max(1,g.nodes.length);
+    n.x=p?p.x:cx+280*Math.cos(a);n.y=p?p.y:cy+230*Math.sin(a);
+  });
+  var byId={};g.nodes.forEach(function(n){byId[n.id]=n;});
+  g.edges=g.edges.filter(function(e){return byId[e.from]&&byId[e.to];});
+  g.edges.forEach(function(e){e.a=byId[e.from];e.b=byId[e.to];});
+  for(var it=0;it<300;it++){
+    var k=it<250?1:0.3,i,j;
+    for(i=0;i<g.nodes.length;i++)for(j=i+1;j<g.nodes.length;j++){
+      var a=g.nodes[i],b=g.nodes[j],dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy||1,d=Math.sqrt(d2),f=90000/d2*k;
+      dx/=d;dy/=d;a.x+=dx*f;a.y+=dy*f;b.x-=dx*f;b.y-=dy*f;
+    }
+    g.edges.forEach(function(e){
+      var dx=e.b.x-e.a.x,dy=e.b.y-e.a.y,d=Math.sqrt(dx*dx+dy*dy)||1,f=(d-200)*0.02*k;
+      dx/=d;dy/=d;e.a.x+=dx*f;e.a.y+=dy*f;e.b.x-=dx*f;e.b.y-=dy*f;
+    });
+    g.nodes.forEach(function(n){n.x+=(cx-n.x)*0.005*k;n.y+=(cy-n.y)*0.005*k;});
+  }
+  G=g;
+}
+function renderGraph(){
+  svg.innerHTML='';
+  if(!G.nodes.length){var t=el('text',{x:600,y:400,'text-anchor':'middle',fill:'#8a93a5'});t.textContent='Нет данных — выполните сканирование или загрузку';svg.appendChild(t);return;}
+  var ge=el('g',{}),gn=el('g',{});svg.appendChild(ge);svg.appendChild(gn);
+  G.edges.forEach(function(e){
+    e.line=el('line',{'class':'edge'+(e.via_mac?' mac':'')+(e.is_anomalous?' anom':'')});ge.appendChild(e.line);
+    e.t1=el('text',{'class':'elabel'});e.t1.textContent='порт '+e.from_port+(e.via_mac?' · MAC':'');ge.appendChild(e.t1);
+    e.t2=el('text',{'class':'elabel'});e.t2.textContent=e.to_port?('порт '+e.to_port):'';ge.appendChild(e.t2);
+  });
+  G.nodes.forEach(function(n){
+    var g=el('g',{'class':'node'});
+    var title=el('title',{});title.textContent=n.label+'\n'+n.ip+'\n'+n.model+(n.mac?'\nMAC '+n.mac:'')+(n.tag?'\nМетка: '+n.tag:'');
+    var c=el('circle',{r:16,'class':n.anomalies>0?'nred':'nblue'});
+    var t1=el('text',{'class':'nlabel',y:32,'text-anchor':'middle'});t1.textContent=(n.tag?'🏷'+n.tag+' ':'')+n.label;
+    var t2=el('text',{'class':'nip',y:46,'text-anchor':'middle'});t2.textContent=n.ip;
+    var t3=el('text',{'class':'nres',y:60,'text-anchor':'middle'});
+    t3.textContent='CPU '+(n.has_cpu?Math.round(n.cpu)+'%':'—')+' · RAM '+(n.has_ram?Math.round(n.ram)+'%':'—');
+    g.appendChild(title);g.appendChild(c);g.appendChild(t1);g.appendChild(t2);g.appendChild(t3);
+    gn.appendChild(g);n.g=g;
+    g.addEventListener('mousedown',function(ev){ev.stopPropagation();drag={n:n};});
+    g.addEventListener('dblclick',function(){jumpTo(n.ip);});
+  });
+  updatePos();applyVB();
+}
+function updatePos(){
+  G.nodes.forEach(function(n){n.g.setAttribute('transform','translate('+n.x+','+n.y+')');});
+  G.edges.forEach(function(e){
+    var a=e.a,b=e.b;
+    e.line.setAttribute('x1',a.x);e.line.setAttribute('y1',a.y);
+    e.line.setAttribute('x2',b.x);e.line.setAttribute('y2',b.y);
+    e.t1.setAttribute('x',a.x+(b.x-a.x)*0.26);e.t1.setAttribute('y',a.y+(b.y-a.y)*0.26-5);
+    e.t2.setAttribute('x',a.x+(b.x-a.x)*0.74);e.t2.setAttribute('y',a.y+(b.y-a.y)*0.74-5);
+  });
+}
+/* зум и перетаскивание */
+svg.addEventListener('wheel',function(ev){
+  ev.preventDefault();
+  var f=ev.deltaY>0?1.15:0.87,r=svg.getBoundingClientRect();
+  var mx=VB.x+(ev.clientX-r.left)/r.width*VB.w,my=VB.y+(ev.clientY-r.top)/r.height*VB.h;
+  VB.x=mx-(mx-VB.x)*f;VB.y=my-(my-VB.y)*f;VB.w*=f;VB.h*=f;applyVB();
+},{passive:false});
+var drag=null;
+svg.addEventListener('mousedown',function(ev){if(!drag)drag={pan:true,sx:ev.clientX,sy:ev.clientY,vx:VB.x,vy:VB.y};});
+window.addEventListener('mousemove',function(ev){
+  if(!drag)return;
+  var r=svg.getBoundingClientRect();
+  if(drag.pan){VB.x=drag.vx-(ev.clientX-drag.sx)/r.width*VB.w;VB.y=drag.vy-(ev.clientY-drag.sy)/r.height*VB.h;applyVB();}
+  else{drag.n.x=VB.x+(ev.clientX-r.left)/r.width*VB.w;drag.n.y=VB.y+(ev.clientY-r.top)/r.height*VB.h;updatePos();}
+});
+window.addEventListener('mouseup',function(){drag=null;});
 
-            pollUntilDone(() => { window.location.reload(); });
-        }
-
-        async function doRefresh() {
-            const btn = document.getElementById('btnRefresh');
-            btn.disabled = true; btn.classList.add('loading');
-            document.getElementById('statusText').textContent = '⏳ Опрос коммутаторов...';
-
-            await fetch('/api/refresh', {method:'POST'});
-            pollUntilDone(() => { window.location.reload(); });
-        }
-
-        function pollUntilDone(callback) {
-            const interval = setInterval(async () => {
-                try {
-                    const resp = await fetch('/api/topology');
-                    const data = await resp.json();
-                    if (data.updated_at && new Date(data.updated_at) > new Date(Date.now() - 5000)) {
-                        clearInterval(interval);
-                        callback();
-                    }
-                } catch(e) {}
-            }, 3000);
-            setTimeout(() => { clearInterval(interval); location.reload(); }, 180000);
-        }
-
-        // === Визуальная карта (Canvas) ===
-        let graphData = { nodes: [], edges: [] };
-        let nodePositions = {};
-
-        async function loadGraph() {
-            try {
-                const resp = await fetch('/api/graph');
-                graphData = await resp.json();
-                layoutGraph();
-                drawGraph();
-            } catch(e) { console.error(e); }
-        }
-
-        function layoutGraph() {
-            const canvas = document.getElementById('graphCanvas');
-            const W = canvas.parentElement.clientWidth;
-            const H = canvas.parentElement.clientHeight;
-            const nodes = graphData.nodes;
-            const n = nodes.length;
-            if (n === 0) return;
-
-            // Простое круговое размещение + гравитация к центру для связанных
-            const cx = W / 2, cy = H / 2;
-            const radius = Math.min(W, H) * 0.35;
-
-            nodePositions = {};
-            nodes.forEach((node, i) => {
-                const angle = (2 * Math.PI * i) / n - Math.PI / 2;
-                nodePositions[node.id] = {
-                    x: cx + radius * Math.cos(angle),
-                    y: cy + radius * Math.sin(angle),
-                    node: node
-                };
-            });
-
-            // Итеративное притяжение связанных узлов (простая физика)
-            for (let iter = 0; iter < 50; iter++) {
-                for (const edge of graphData.edges) {
-                    const a = nodePositions[edge.from];
-                    const b = nodePositions[edge.to];
-                    if (!a || !b) continue;
-                    const dx = b.x - a.x, dy = b.y - a.y;
-                    const dist = Math.sqrt(dx*dx + dy*dy) || 1;
-                    const force = (dist - 150) * 0.01;
-                    const fx = (dx / dist) * force, fy = (dy / dist) * force;
-                    a.x += fx; a.y += fy;
-                    b.x -= fx; b.y -= fy;
-                }
-                // Отталкивание всех от всех
-                for (let i = 0; i < n; i++) {
-                    for (let j = i+1; j < n; j++) {
-                        const a = nodePositions[nodes[i].id];
-                        const b = nodePositions[nodes[j].id];
-                        if (!a || !b) continue;
-                        const dx = b.x - a.x, dy = b.y - a.y;
-                        const dist = Math.sqrt(dx*dx + dy*dy) || 1;
-                        if (dist < 120) {
-                            const force = (120 - dist) * 0.05;
-                            const fx = (dx/dist)*force, fy = (dy/dist)*force;
-                            a.x -= fx; a.y -= fy;
-                            b.x += fx; b.y += fy;
-                        }
-                    }
-                }
-            }
-
-            // Ограничиваем рамками
-            for (const id in nodePositions) {
-                const p = nodePositions[id];
-                p.x = Math.max(80, Math.min(W - 80, p.x));
-                p.y = Math.max(50, Math.min(H - 50, p.y));
-            }
-        }
-
-        function drawGraph() {
-            const canvas = document.getElementById('graphCanvas');
-            if (!canvas) return;
-            const ctx = canvas.getContext('2d');
-            canvas.width = canvas.parentElement.clientWidth;
-            canvas.height = canvas.parentElement.clientHeight;
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-            if (graphData.nodes.length === 0) {
-                ctx.fillStyle = '#8899aa';
-                ctx.font = '16px Segoe UI';
-                ctx.textAlign = 'center';
-                ctx.fillText('Нажмите «Сканировать» для поиска коммутаторов', canvas.width/2, canvas.height/2);
-                return;
-            }
-
-            // Рисуем рёбра (линии связи)
-            for (const edge of graphData.edges) {
-                const a = nodePositions[edge.from];
-                const b = nodePositions[edge.to];
-                if (!a || !b) continue;
-
-                ctx.beginPath();
-                ctx.moveTo(a.x, a.y);
-                ctx.lineTo(b.x, b.y);
-                ctx.strokeStyle = edge.is_anomalous ? '#ff6b6b' : (edge.utilization > 30 ? '#feca57' : '#00d2d3');
-                ctx.lineWidth = edge.is_anomalous ? 3 : 2;
-                ctx.stroke();
-
-                // Подпись на линии: порт -> IP соседа
-                const mx = (a.x + b.x) / 2;
-                const my = (a.y + b.y) / 2;
-                
-                ctx.save();
-                ctx.translate(mx, my);
-                let angle = Math.atan2(b.y - a.y, b.x - a.x);
-                if (angle > Math.PI/2 || angle < -Math.PI/2) angle += Math.PI;
-                ctx.rotate(angle);
-
-                // Фон для текста
-                const labelText = `Порт ${edge.from_port} → ${edge.neighbor_ip}`;
-                ctx.font = 'bold 11px monospace';
-                const tw = ctx.measureText(labelText).width;
-                ctx.fillStyle = 'rgba(13,17,23,0.85)';
-                ctx.fillRect(-tw/2 - 4, -8, tw + 8, 16);
-                ctx.strokeStyle = edge.is_anomalous ? '#ff6b6b' : '#2a3a5e';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(-tw/2 - 4, -8, tw + 8, 16);
-
-                ctx.fillStyle = edge.is_anomalous ? '#ff6b6b' : '#00d2d3';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(labelText, 0, 0);
-                ctx.restore();
-            }
-
-            // Рисуем узлы (коммутаторы)
-            for (const id in nodePositions) {
-                const p = nodePositions[id];
-                const node = p.node;
-                const w = 130, h = 50;
-
-                // Тень
-                ctx.shadowColor = 'rgba(0,0,0,0.5)';
-                ctx.shadowBlur = 10;
-                ctx.fillStyle = '#16213e';
-                ctx.beginPath();
-                ctx.roundRect(p.x - w/2, p.y - h/2, w, h, 8);
-                ctx.fill();
-                ctx.shadowBlur = 0;
-
-                // Рамка
-                ctx.strokeStyle = node.anomalies > 0 ? '#ff6b6b' : '#0f3460';
-                ctx.lineWidth = node.anomalies > 0 ? 2 : 1;
-                ctx.stroke();
-
-                // Имя
-                ctx.fillStyle = '#eee';
-                ctx.font = 'bold 12px Segoe UI';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                const label = node.label.length > 16 ? node.label.substring(0,15)+'…' : node.label;
-                ctx.fillText(label, p.x, p.y - 10);
-
-                // IP
-                ctx.fillStyle = '#8899aa';
-                ctx.font = '10px monospace';
-                ctx.fillText(node.ip, p.x, p.y + 5);
-
-                // Модель
-                ctx.fillStyle = '#e94560';
-                ctx.font = '9px Segoe UI';
-                ctx.fillText(node.model, p.x, p.y + 18);
-            }
-        }
-
-        // roundRect polyfill
-        if (!CanvasRenderingContext2D.prototype.roundRect) {
-            CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,r) {
-                this.moveTo(x+r,y); this.arcTo(x+w,y,x+w,y+h,r); this.arcTo(x+w,y+h,x,y+h,r);
-                this.arcTo(x,y+h,x,y,r); this.arcTo(x,y,x+w,y,r); this.closePath();
-            };
-        }
-
-        // Загрузка карты при старте
-        window.addEventListener('load', () => { loadGraph(); });
-        window.addEventListener('resize', () => { if (document.getElementById('tab-map').classList.contains('active')) { layoutGraph(); drawGraph(); } });
-
-        // Раскрываем первый уровень дерева
-        document.addEventListener('DOMContentLoaded', () => {
-            document.querySelectorAll('#treePanel > .switch-node > .switch-header').forEach(h => {
-                h.nextElementSibling.classList.add('open');
-                h.querySelector('.toggle').classList.add('open');
-            });
-        });
-    </script>
+/* ===== Инициализация ===== */
+$('auto-interval').value=document.body.dataset.interval||'30';
+renderAutoBtn();setAutoTimer();applyCollapsed();
+fetch('/api/topology').then(function(r){return r.json();}).then(function(s){lastUpdated=s.updated_at||'';});
+drawGraph();
+</script>
 </body>
 </html>

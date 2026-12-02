@@ -1,21 +1,14 @@
-﻿# Скомпилированный бинарник
-dlink-monitor.exe
+﻿# бинарники
 *.exe
+*.dll
+*.so
+dlink-monitor
 
-# Зависимости (не коммитим)
-go.sum
+# рабочие данные (IP/MAC вашей сети!)
+devices.json
+devices.json.tmp
 
-# IDE
-.idea/
+# логи и IDE
+*.log
 .vscode/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-desktop.ini
-
-# Временные файлы
-debug.go
-*.tmp
+.idea/

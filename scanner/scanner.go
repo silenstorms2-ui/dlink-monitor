@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -226,25 +227,28 @@ func (s *Scanner) probeSNMP(ip string) *Device {
 }
 
 func (s *Scanner) tryGetMAC(params *gosnmp.GoSNMP, dev *Device) {
-	result, err := params.Get([]string{".1.3.6.1.2.1.2.2.1.6.1"})
-	if err == nil && len(result.Variables) > 0 {
-		v := result.Variables[0]
-		if v.Type == gosnmp.OctetString {
-			b := v.Value.([]byte)
-			if len(b) == 6 {
-				dev.MAC = fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", b[0], b[1], b[2], b[3], b[4], b[5])
+	for _, oid := range []string{".1.3.6.1.2.1.2.2.1.6.1", ".1.3.6.1.2.1.17.1.1.0"} {
+		res, err := params.Get([]string{oid})
+		if err != nil {
+			continue
+		}
+		for _, v := range res.Variables {
+			if v.Type == gosnmp.OctetString {
+				if b, ok := v.Value.([]byte); ok && len(b) == 6 {
+					dev.MAC = fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", b[0], b[1], b[2], b[3], b[4], b[5])
+					return
+				}
 			}
 		}
 	}
 }
 
 func isDLinkDevice(sysDescr, objectID, sysName string) bool {
-	all := strings.ToLower(sysDescr + " " + objectID + " " + sysName)
-	if strings.Contains(objectID, ".1.3.6.1.4.1.171") {
+	if strings.HasPrefix(objectID, ".1.3.6.1.4.1.171.") {
 		return true
 	}
-	keywords := []string{"d-link", "dlink", "dgs-", "des-", "dws-", "dvg-", "dir-", "dsl-", "dwl-", "dap-"}
-	for _, kw := range keywords {
+	all := strings.ToLower(sysDescr + " " + objectID + " " + sysName)
+	for _, kw := range []string{"d-link", "dlink", "dgs-", "des-", "dws-", "dvg-", "dir-", "dsl-", "dwl-", "dap-"} {
 		if strings.Contains(all, kw) {
 			return true
 		}
@@ -252,26 +256,13 @@ func isDLinkDevice(sysDescr, objectID, sysName string) bool {
 	return false
 }
 
+var scanModelRe = regexp.MustCompile(`(?i)\b((?:DGS|DES|DWS|DVG|DIR|DSL|DWL|DAP)-[A-Z0-9]+(?:-[A-Z0-9]+)*)`)
+
 func extractDLinkModel(sysDescr string) string {
-	lower := strings.ToLower(sysDescr)
-	models := []string{
-		"DGS-3630", "DGS-3620", "DGS-3420", "DGS-3130", "DGS-3120",
-		"DGS-3000", "DGS-1510", "DGS-1210", "DGS-1100",
-		"DGS-3627G", "DGS-3612G", "DGS-3426", "DGS-3224TGR",
-		"DES-3200", "DES-3526", "DES-3550", "DES-1210",
+	if m := scanModelRe.FindString(sysDescr); m != "" {
+		return strings.ToUpper(m)
 	}
-	for _, m := range models {
-		idx := strings.Index(lower, strings.ToLower(m))
-		if idx >= 0 {
-			end := idx + len(m)
-			for end < len(sysDescr) && sysDescr[end] != ' ' && sysDescr[end] != ',' {
-				end++
-			}
-			return sysDescr[idx:end]
-		}
-	}
-	parts := strings.Fields(sysDescr)
-	if len(parts) > 0 {
+	if parts := strings.Fields(sysDescr); len(parts) > 0 {
 		return parts[0]
 	}
 	return "Unknown"
@@ -287,11 +278,14 @@ func getIPsFromCIDR(cidr string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	ones, bits := ipNet.Mask.Size()
+	if bits-ones > 16 {
+		return nil, fmt.Errorf("подсеть %s слишком большая (максимум /%d)", cidr, bits-16)
+	}
 	var ips []string
 	for current := ip.Mask(ipNet.Mask); ipNet.Contains(current); incIP(current) {
 		ips = append(ips, current.String())
 	}
-	ones, bits := ipNet.Mask.Size()
 	if bits-ones >= 2 && len(ips) > 2 {
 		ips = ips[1 : len(ips)-1]
 	}

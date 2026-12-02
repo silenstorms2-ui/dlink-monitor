@@ -3,6 +3,7 @@ package snmp
 import (
 	"fmt"
 	"log"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,7 +45,16 @@ const (
 	OIDLldpRemSysDesc    = ".1.0.8802.1.1.2.1.4.1.1.10"
 	OIDLldpRemManAddr    = ".1.0.8802.1.1.2.1.4.2.1.3"
 	OIDLldpLocPortId     = ".1.0.8802.1.1.2.1.3.7.1.3"
+	OIDBridgeBaseAddress = ".1.3.6.1.2.1.17.1.1.0" // dot1dBaseBridgeAddress — базовый MAC свича
+	OIDHrProcessorLoad   = ".1.3.6.1.2.1.25.3.3.1.2"
+	OIDHrStorageDescr    = ".1.3.6.1.2.1.25.2.3.1.3"
+	OIDHrStorageSize     = ".1.3.6.1.2.1.25.2.3.1.5"
+	OIDHrStorageUsed     = ".1.3.6.1.2.1.25.2.3.1.6"
+	OIDEntPhysicalName   = ".1.3.6.1.2.1.47.1.1.1.1.7"
+	OIDEntPhySensorValue = ".1.3.6.1.2.1.99.1.1.1.4"
 
+	oidDlinkCPUUtil     = ".1.3.6.1.4.1.171.12.1.1.6" // DLINK-AGENT-MIB: CPU % (DES-3200/3526, DGS-3120/3420/3620...)
+	oidDlinkRAMUtil     = ".1.3.6.1.4.1.171.12.1.1.9" // DLINK-AGENT-MIB: DRAM %
 	OIDBridgeFdbAddress = ".1.3.6.1.2.1.17.4.3.1.1"
 	OIDBridgeFdbPort    = ".1.3.6.1.2.1.17.4.3.1.2"
 	OIDBridgeBasePort   = ".1.3.6.1.2.1.17.1.4.1.2"
@@ -54,38 +64,40 @@ const (
 )
 
 type PortStats struct {
-	Index           int       `json:"index"`
-	Name            string    `json:"name"`
-	Description     string    `json:"description"`
-	Alias           string    `json:"alias"`
-	Speed           uint64    `json:"speed"`
-	AdminStatus     int       `json:"admin_status"`
-	OperStatus      int       `json:"oper_status"`
-	MACAddress      string    `json:"mac_address"`
-	InOctets        uint64    `json:"in_octets"`
-	OutOctets       uint64    `json:"out_octets"`
-	InPackets       uint64    `json:"in_packets"`
-	OutPackets      uint64    `json:"out_packets"`
-	InErrors        uint64    `json:"in_errors"`
-	OutErrors       uint64    `json:"out_errors"`
-	InRate          float64   `json:"in_rate"`
-	OutRate         float64   `json:"out_rate"`
-	PacketInRate    float64   `json:"packet_in_rate"`
-	PacketOutRate   float64   `json:"packet_out_rate"`
-	Utilization     float64   `json:"utilization"`
-	IsAnomalous     bool      `json:"is_anomalous"`
-	HasRouter       bool      `json:"has_router"`
-	NeighborName    string    `json:"neighbor_name"`
-	NeighborIP      string    `json:"neighbor_ip"`
-	NeighborPort    string    `json:"neighbor_port"`
-	InDiscards      uint64    `json:"in_discards"`
-	OutDiscards     uint64    `json:"out_discards"`
-	InUnknownProtos uint64    `json:"in_unknown_protos"`
-	Collisions      uint64    `json:"collisions"`
-	ErrorDetails    []string  `json:"error_details"`
-	MACCount        int       `json:"mac_count"`
-	MACList         []string  `json:"mac_list"`
-	Timestamp       time.Time `json:"timestamp"`
+	Index           int      `json:"index"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	Alias           string   `json:"alias"`
+	Speed           uint64   `json:"speed"`
+	LearnedDevices  []string `json:"learned_devices,omitempty"` // IP известных свичей, чьи MAC видны за портом
+	AdminStatus     int      `json:"admin_status"`
+	OperStatus      int      `json:"oper_status"`
+	MACAddress      string   `json:"mac_address"`
+	InOctets        uint64   `json:"in_octets"`
+	OutOctets       uint64   `json:"out_octets"`
+	InPackets       uint64   `json:"in_packets"`
+	OutPackets      uint64   `json:"out_packets"`
+	InErrors        uint64   `json:"in_errors"`
+	OutErrors       uint64   `json:"out_errors"`
+	InRate          float64  `json:"in_rate"`
+	OutRate         float64  `json:"out_rate"`
+	PacketInRate    float64  `json:"packet_in_rate"`
+	PacketOutRate   float64  `json:"packet_out_rate"`
+	Utilization     float64  `json:"utilization"`
+	IsAnomalous     bool     `json:"is_anomalous"`
+	HasRouter       bool     `json:"has_router"`
+	NeighborName    string   `json:"neighbor_name"`
+	NeighborIP      string   `json:"neighbor_ip"`
+	NeighborPort    string   `json:"neighbor_port"`
+	InDiscards      uint64   `json:"in_discards"`
+	OutDiscards     uint64   `json:"out_discards"`
+	InUnknownProtos uint64   `json:"in_unknown_protos"`
+	Collisions      uint64   `json:"collisions"`
+	ErrorDetails    []string `json:"error_details"`
+	MACCount        int      `json:"mac_count"`
+	MACList         []string `json:"mac_list"`
+
+	Timestamp time.Time `json:"timestamp"`
 }
 
 type SwitchInfo struct {
@@ -99,6 +111,12 @@ type SwitchInfo struct {
 	Neighbors []Neighbor    `json:"neighbors"`
 	Children  []*SwitchInfo `json:"children,omitempty"`
 	LastPoll  time.Time     `json:"last_poll"`
+	MAC       string        `json:"mac"`
+	Label     string        `json:"label"`
+	CPUUsage  float64       `json:"cpu_usage"`
+	RAMUsage  float64       `json:"ram_usage"`
+	HasCPU    bool          `json:"has_cpu"`
+	HasRAM    bool          `json:"has_ram"`
 	Error     string        `json:"error,omitempty"`
 }
 
@@ -120,6 +138,8 @@ type Client struct {
 	mu        sync.Mutex
 	prevStats map[string]map[int]*PortStats
 	prevTime  map[string]time.Time
+	noRes     map[string]bool // ip → метрики CPU/RAM не поддерживаются, не опрашиваем повторно
+	// в NewClient: noRes: make(map[string]bool),
 }
 
 func NewClient(community string) *Client {
@@ -131,6 +151,7 @@ func NewClient(community string) *Client {
 		Version:   gosnmp.Version2c,
 		prevStats: make(map[string]map[int]*PortStats),
 		prevTime:  make(map[string]time.Time),
+		noRes:     make(map[string]bool), // ← ДОБАВИТЬ
 	}
 }
 
@@ -153,16 +174,231 @@ func (c *Client) connect(ip string) (*gosnmp.GoSNMP, error) {
 
 func getString(pdu *gosnmp.SnmpPacket, oid string) string {
 	for _, v := range pdu.Variables {
-		if v.Name == oid || strings.HasSuffix(v.Name, oid) {
+		if v.Name == oid {
 			switch v.Type {
 			case gosnmp.OctetString:
 				return string(v.Value.([]byte))
+			case gosnmp.NoSuchObject, gosnmp.NoSuchInstance:
+				return ""
 			default:
 				return fmt.Sprintf("%v", v.Value)
 			}
 		}
 	}
 	return ""
+}
+
+func counterDelta(current, previous uint64) uint64 {
+	if current >= previous {
+		return current - previous
+	}
+	if previous <= 0xFFFFFFFF { // wrap 32-битного счётчика
+		return (0xFFFFFFFF - previous) + current + 1
+	}
+	return 0 // сброс/перезагрузка 64-битного счётчика — не выдумываем дельту
+}
+
+var modelRe = regexp.MustCompile(`(?i)\b((?:DGS|DES|DWS|DVG|DIR|DSL|DWL|DAP)-[A-Z0-9]+(?:-[A-Z0-9]+)*)`)
+
+func extractModel(sysDescr, objectID string) string {
+	if m := modelRe.FindString(sysDescr); m != "" {
+		return strings.ToUpper(m)
+	}
+	if parts := strings.Fields(sysDescr); len(parts) > 0 {
+		return parts[0]
+	}
+	return "Unknown"
+}
+
+func formatMACBytes(b []byte) string {
+	return fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", b[0], b[1], b[2], b[3], b[4], b[5])
+}
+
+// В pollLLDP замени строку записи RemotePort на:
+//
+//	neighbors[localPort].RemotePort = formatPortID(pdu)
+func formatPortID(pdu gosnmp.SnmpPDU) string {
+	if b := pduToBytes(pdu); len(b) == 6 {
+		return formatMACBytes(b)
+	}
+	return pduToString(pdu)
+}
+
+func (c *Client) pollBaseMAC(conn *gosnmp.GoSNMP, info *SwitchInfo) string {
+	if res, err := conn.Get([]string{OIDBridgeBaseAddress}); err == nil {
+		for _, v := range res.Variables {
+			if v.Type == gosnmp.OctetString {
+				if b, ok := v.Value.([]byte); ok && len(b) == 6 {
+					return formatMACBytes(b)
+				}
+			}
+		}
+	}
+	for _, p := range info.Ports {
+		if p.MACAddress != "" {
+			return p.MACAddress
+		}
+	}
+	return ""
+}
+
+func numericPercent(pdu gosnmp.SnmpPDU) (float64, bool) {
+	switch pdu.Type {
+	case gosnmp.Integer, gosnmp.Gauge32, gosnmp.Counter32, gosnmp.Counter64, gosnmp.Uinteger32:
+		v := gosnmp.ToBigInt(pdu.Value).Int64()
+		if v >= 0 && v <= 100 {
+			return float64(v), true
+		}
+	}
+	return 0, false
+}
+
+func numericU64(pdu gosnmp.SnmpPDU) (uint64, bool) {
+	switch pdu.Type {
+	case gosnmp.Integer, gosnmp.Gauge32, gosnmp.Counter32, gosnmp.Counter64, gosnmp.Uinteger32:
+		return gosnmp.ToBigInt(pdu.Value).Uint64(), true
+	}
+	return 0, false
+}
+
+func walkFirstPercent(conn *gosnmp.GoSNMP, base string) (float64, bool) {
+	var val float64
+	var ok bool
+	conn.Walk(base, func(pdu gosnmp.SnmpPDU) error {
+		if !ok {
+			if v, good := numericPercent(pdu); good {
+				val, ok = v, true
+			}
+		}
+		return nil
+	})
+	return val, ok
+}
+
+func getPercent(conn *gosnmp.GoSNMP, oid string) (float64, bool) {
+	res, err := conn.Get([]string{oid})
+	if err != nil {
+		return 0, false
+	}
+	for _, v := range res.Variables {
+		if v.Name == oid {
+			return numericPercent(v)
+		}
+	}
+	return 0, false
+}
+
+// pollResources — каскад источников CPU/RAM. Что не поддержано — показываем "—".
+func (c *Client) pollResources(conn *gosnmp.GoSNMP, info *SwitchInfo) {
+	c.mu.Lock()
+	unsupported := c.noRes[info.IP]
+	c.mu.Unlock()
+	if unsupported {
+		return
+	}
+
+	// 1) Приватный DLINK-AGENT-MIB (walk покрывает и скаляр .0, и табличные варианты)
+	info.CPUUsage, info.HasCPU = walkFirstPercent(conn, oidDlinkCPUUtil)
+	info.RAMUsage, info.HasRAM = walkFirstPercent(conn, oidDlinkRAMUtil)
+
+	// 2) Эвристика для smart-серий (DGS-1100/1210): кандидаты под sysObjectID.
+	//    Встречаются на части прошивок; если агент не отвечает — просто пропускаем.
+	if strings.HasPrefix(info.ObjectID, ".1.3.6.1.4.1.171.") {
+		if !info.HasCPU {
+			for _, suf := range []string{".1.1.100.2.0", ".1.1.100.1.0"} {
+				if v, ok := getPercent(conn, info.ObjectID+suf); ok {
+					info.CPUUsage, info.HasCPU = v, true
+					break
+				}
+			}
+		}
+		if !info.HasRAM {
+			if v, ok := getPercent(conn, info.ObjectID+".1.1.101.2.0"); ok {
+				info.RAMUsage, info.HasRAM = v, true
+			}
+		}
+	}
+
+	// 3) HOST-RESOURCES-MIB: hrProcessorLoad (среднее по ядрам)
+	if !info.HasCPU {
+		var sum float64
+		var n int
+		conn.Walk(OIDHrProcessorLoad, func(pdu gosnmp.SnmpPDU) error {
+			if v, ok := numericPercent(pdu); ok {
+				sum += v
+				n++
+			}
+			return nil
+		})
+		if n > 0 {
+			info.CPUUsage, info.HasCPU = sum/float64(n), true
+		}
+	}
+
+	// 4) ENTITY-SENSOR-MIB: ищем сенсоры с именем CPU / MEM / RAM / DRAM
+	if !info.HasCPU || !info.HasRAM {
+		names := make(map[int]string)
+		conn.Walk(OIDEntPhysicalName, func(pdu gosnmp.SnmpPDU) error {
+			if idx := extractIndex(pdu.Name, OIDEntPhysicalName); idx > 0 {
+				names[idx] = strings.ToLower(pduToString(pdu))
+			}
+			return nil
+		})
+		if len(names) > 0 {
+			conn.Walk(OIDEntPhySensorValue, func(pdu gosnmp.SnmpPDU) error {
+				idx := extractIndex(pdu.Name, OIDEntPhySensorValue)
+				v, ok := numericPercent(pdu)
+				if !ok {
+					return nil
+				}
+				name := names[idx]
+				if !info.HasCPU && strings.Contains(name, "cpu") {
+					info.CPUUsage, info.HasCPU = v, true
+				}
+				if !info.HasRAM && (strings.Contains(name, "mem") || strings.Contains(name, "ram")) {
+					info.RAMUsage, info.HasRAM = v, true
+				}
+				return nil
+			})
+		}
+	}
+
+	// 5) HOST-RESOURCES: hrStorage с описанием RAM/Memory
+	if !info.HasRAM {
+		descr := make(map[int]string)
+		sizes := make(map[int]uint64)
+		conn.Walk(OIDHrStorageDescr, func(pdu gosnmp.SnmpPDU) error {
+			if idx := extractIndex(pdu.Name, OIDHrStorageDescr); idx > 0 {
+				descr[idx] = strings.ToLower(pduToString(pdu))
+			}
+			return nil
+		})
+		conn.Walk(OIDHrStorageSize, func(pdu gosnmp.SnmpPDU) error {
+			if idx := extractIndex(pdu.Name, OIDHrStorageSize); idx > 0 {
+				if v, ok := numericU64(pdu); ok {
+					sizes[idx] = v
+				}
+			}
+			return nil
+		})
+		conn.Walk(OIDHrStorageUsed, func(pdu gosnmp.SnmpPDU) error {
+			idx := extractIndex(pdu.Name, OIDHrStorageUsed)
+			d := descr[idx]
+			if idx > 0 && sizes[idx] > 0 && (strings.Contains(d, "ram") || strings.Contains(d, "memory")) {
+				if used, ok := numericU64(pdu); ok {
+					info.RAMUsage = float64(used) / float64(sizes[idx]) * 100
+					info.HasRAM = true
+				}
+			}
+			return nil
+		})
+	}
+
+	if !info.HasCPU && !info.HasRAM {
+		c.mu.Lock()
+		c.noRes[info.IP] = true
+		c.mu.Unlock()
+	}
 }
 
 func getUint64(pdu *gosnmp.SnmpPacket, oid string) uint64 {
@@ -216,6 +452,8 @@ func (c *Client) PollSwitch(ip string) (*SwitchInfo, error) {
 
 	macData := c.pollMACTable(conn)
 	c.enrichPorts(info, macData)
+	info.MAC = c.pollBaseMAC(conn, info)
+	c.pollResources(conn, info)
 	c.calculateRates(ip, info)
 
 	return info, nil
@@ -357,7 +595,7 @@ func (c *Client) pollLLDP(conn *gosnmp.GoSNMP) ([]Neighbor, error) {
 		if _, ok := neighbors[localPort]; !ok {
 			neighbors[localPort] = &Neighbor{LocalPort: localPort}
 		}
-		neighbors[localPort].RemotePort = pduToString(pdu)
+		neighbors[localPort].RemotePort = formatPortID(pdu) // ← было pduToString(pdu)
 		return nil
 	})
 
@@ -698,13 +936,6 @@ func (c *Client) calculateRates(ip string, info *SwitchInfo) {
 	c.prevTime[ip] = now
 }
 
-func counterDelta(current, previous uint64) uint64 {
-	if current >= previous {
-		return current - previous
-	}
-	return (0xFFFFFFFF - previous) + current + 1
-}
-
 func extractIndex(fullOID, baseOID string) int {
 	suffix := strings.TrimPrefix(fullOID, baseOID+".")
 	if suffix == fullOID {
@@ -758,26 +989,6 @@ func isDlinkDevice(name, chassisID string) bool {
 		strings.Contains(lower, "d-link") ||
 		strings.Contains(lower, "des") ||
 		strings.Contains(lower, "dlink")
-}
-
-func extractModel(sysDescr, objectID string) string {
-	lower := strings.ToLower(sysDescr)
-	models := []string{
-		"DGS-3630", "DGS-3620", "DGS-3420", "DGS-3130", "DGS-3120",
-		"DGS-3000", "DGS-1510", "DGS-1210", "DGS-1100",
-		"DGS-3627G", "DGS-3612G", "DGS-3426", "DGS-3224TGR",
-		"DES-3200", "DES-3526", "DES-3550",
-	}
-	for _, m := range models {
-		if strings.Contains(lower, strings.ToLower(m)) {
-			return m
-		}
-	}
-	parts := strings.Fields(sysDescr)
-	if len(parts) > 0 {
-		return parts[0]
-	}
-	return "Unknown"
 }
 
 func getFallbackOID(hcOID string) string {
